@@ -1,0 +1,108 @@
+name: Build Signed Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '发布版本号（如 v1.0.0）'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Unpack updated source zip
+        run: |
+          if [ -f app.zip ]; then
+            mkdir -p temp_extract
+            unzip -o app.zip -d temp_extract
+            SRC_DIR="temp_extract"
+            if [ ! -f "$SRC_DIR/package.json" ]; then
+              SUB_DIR=$(find temp_extract -maxdepth 2 -name "package.json" -printf "%h\n" | head -n 1)
+              if [ -n "$SUB_DIR" ]; then SRC_DIR="$SUB_DIR"; fi
+            fi
+            rm -rf "$SRC_DIR/.gitignore" "$SRC_DIR/.aistudio" "$SRC_DIR/.github"
+            cp -rf "$SRC_DIR"/* .
+            cp -rf "$SRC_DIR"/.[!.]* . 2>/dev/null || true
+            rm -rf temp_extract
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies and build web
+        run: |
+          bun install
+          bunx vite build
+
+      - name: Add Capacitor Android wrapper
+        run: |
+          bun add @capacitor/core @capacitor/cli @capacitor/android
+          bun add -d @capacitor/assets
+          if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
+            bun -e 'require("fs").writeFileSync("capacitor.config.json", JSON.stringify({ appId: "com.ccgxs54.ksoft", appName: "Ksoft", webDir: "dist", plugins: { CapacitorHttp: { enabled: true } } }, null, 2))'
+          fi
+          if [ ! -d android ]; then
+            bunx cap add android
+          fi
+          if [ -f assets/logo.png ] && [ ! -f assets/icon.png ]; then
+            cp assets/logo.png assets/icon.png
+          fi
+          if [ -f assets/icon.png ]; then
+            bunx capacitor-assets generate --android
+          fi
+          bunx cap sync android
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Build Unsigned Release APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Align & Sign Release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > release.jks
+          BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
+          UNSIGNED_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          "$BUILD_TOOLS/zipalign" -v -p 4 "$UNSIGNED_APK" aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks release.jks \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$KEYSTORE_PASSWORD" \
+            --key-pass "pass:$KEY_PASSWORD" \
+            --out "Ksoft-${{ inputs.version }}.apk" \
+            aligned.apk
+          "$BUILD_TOOLS/apksigner" verify "Ksoft-${{ inputs.version }}.apk"
+          rm -f release.jks aligned.apk
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.version }}
+          name: Ksoft ${{ inputs.version }}
+          generate_release_notes: true
+          files: Ksoft-${{ inputs.version }}.apk
