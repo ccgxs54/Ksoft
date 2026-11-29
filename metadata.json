@@ -1,0 +1,6 @@
+{
+  "name": "Ksoft · 电子书格式转换器",
+  "description": "Ksoft 电子书格式转换器，支持 TXT、EPUB、MOBI、AZW3 及自定义电子书格式互转与封面管理。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
