@@ -53,6 +53,9 @@ jobs:
             bunx cap add android
           fi
           if [ -f assets/logo.png ]; then
+            cp assets/logo.png assets/icon.png
+          fi
+          if [ -f assets/icon.png ]; then
             bunx capacitor-assets generate --android
           fi
           bunx cap sync android
