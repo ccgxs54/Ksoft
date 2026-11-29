@@ -29,11 +29,15 @@ jobs:
       - name: Add Capacitor Android wrapper
         run: |
           bun add @capacitor/core @capacitor/cli @capacitor/android
+          bun add -d @capacitor/assets
           if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
-            bunx cap init "Ksoft" "com.ccgxs54.ksoft" --web-dir dist
+            bun -e 'require("fs").writeFileSync("capacitor.config.json", JSON.stringify({ appId: "com.ccgxs54.ksoft", appName: "Ksoft", webDir: "dist", plugins: { CapacitorHttp: { enabled: true } } }, null, 2))'
           fi
           if [ ! -d android ]; then
             bunx cap add android
+          fi
+          if [ -f assets/logo.png ]; then
+            bunx capacitor-assets generate --android
           fi
           bunx cap sync android
 
