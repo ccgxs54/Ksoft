@@ -50,7 +50,7 @@ jobs:
 
       - name: Add Capacitor Android wrapper
         run: |
-          bun add @capacitor/core @capacitor/cli @capacitor/android
+          bun add @capacitor/core @capacitor/cli@^8 @capacitor/android@^8
           bun add -d @capacitor/assets
           if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
             bun -e 'require("fs").writeFileSync("capacitor.config.json", JSON.stringify({ appId: "com.ccgxs54.ksoft", appName: "Ksoft", webDir: "dist", plugins: { CapacitorHttp: { enabled: true } } }, null, 2))'
