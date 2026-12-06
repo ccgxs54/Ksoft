@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '发布版本号（如 v1.0.0）'
+        description: '发布版本号（如 v1.0.1）'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.0.1'
 
 permissions:
   contents: write
@@ -29,7 +29,7 @@ jobs:
               SUB_DIR=$(find temp_extract -maxdepth 2 -name "package.json" -printf "%h\n" | head -n 1)
               if [ -n "$SUB_DIR" ]; then SRC_DIR="$SUB_DIR"; fi
             fi
-            rm -rf "$SRC_DIR/.gitignore" "$SRC_DIR/.aistudio" "$SRC_DIR/.github"
+            rm -rf "$SRC_DIR/.gitignore" "$SRC_DIR/.aistudio" "$SRC_DIR/.github" "$SRC_DIR/assets"
             cp -rf "$SRC_DIR"/* .
             cp -rf "$SRC_DIR"/.[!.]* . 2>/dev/null || true
             rm -rf temp_extract
@@ -57,6 +57,9 @@ jobs:
           fi
           if [ ! -d android ]; then
             bunx cap add android
+          fi
+          if [ -f scripts/inject-monet.mjs ]; then
+            node scripts/inject-monet.mjs
           fi
           if [ -f assets/logo.png ] && [ ! -f assets/icon.png ]; then
             cp assets/logo.png assets/icon.png
