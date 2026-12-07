@@ -44,14 +44,26 @@ jobs:
 
       - name: Add Capacitor Android wrapper
         run: |
-          bun add @capacitor/core @capacitor/cli@^8 @capacitor/android@^8
+          bun add @capacitor/core@^8 @capacitor/cli@^8 @capacitor/android@^8
           bun add -d @capacitor/assets
           if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
-            bun -e 'require("fs").writeFileSync("capacitor.config.json", JSON.stringify({ appId: "com.ccgxs54.ksoft", appName: "Ksoft", webDir: "dist", plugins: { CapacitorHttp: { enabled: true } } }, null, 2))'
+            node -e 'const fs = require("fs"); fs.writeFileSync("capacitor.config.json", JSON.stringify({ appId: "com.ccgxs54.ksoft", appName: "Ksoft", webDir: "dist", plugins: { CapacitorHttp: { enabled: true } } }, null, 2));'
           fi
           if [ ! -d android ]; then
             bunx cap add android
           fi
+          node -e '
+            const fs = require("fs");
+            const ver = (JSON.parse(fs.readFileSync("package.json", "utf8")).version || "1.0.0").trim().replace(/^[vV]/, "");
+            const [maj = 1, min = 0, pat = 0] = ver.split("-")[0].split(".").map(n => parseInt(n, 10) || 0);
+            const code = maj * 10000 + min * 100 + pat;
+            const gradlePath = "android/app/build.gradle";
+            let gradle = fs.readFileSync(gradlePath, "utf8");
+            gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${code}`);
+            gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${ver}"`);
+            fs.writeFileSync(gradlePath, gradle, "utf8");
+            console.log(`Synced Android Debug version: versionName=${ver}, versionCode=${code}`);
+          '
           if [ -f scripts/inject-monet.mjs ]; then
             node scripts/inject-monet.mjs
           fi
