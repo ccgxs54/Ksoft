@@ -1,38 +1,38 @@
-name: Build Web to Debug APK
+name: Build Debug APK
 
 on:
-  push:
-    branches: [ "main", "master" ]
   workflow_dispatch:
+  push:
+    branches: [main]
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Unpack updated source zip
         run: |
-          if [ -f app.zip ]; then
-            mkdir -p temp_extract
-            unzip -o app.zip -d temp_extract
-            SRC_DIR="temp_extract"
-            if [ ! -f "$SRC_DIR/package.json" ]; then
-              SUB_DIR=$(find temp_extract -maxdepth 2 -name "package.json" -printf "%h\n" | head -n 1)
-              if [ -n "$SUB_DIR" ]; then SRC_DIR="$SUB_DIR"; fi
+          if [ -f "app.zip" ]; then
+            if [ -d "assets" ]; then
+              cp -r assets /tmp/ksoft_assets_backup
             fi
-            rm -rf "$SRC_DIR/.gitignore" "$SRC_DIR/.aistudio" "$SRC_DIR/.github" "$SRC_DIR/assets"
-            cp -rf "$SRC_DIR"/* .
-            cp -rf "$SRC_DIR"/.[!.]* . 2>/dev/null || true
-            rm -rf temp_extract
+            unzip -o app.zip -d .
+            if [ -d "/tmp/ksoft_assets_backup" ]; then
+              mkdir -p assets
+              cp -rn /tmp/ksoft_assets_backup/* assets/ || true
+            fi
           fi
+          if [ -f "assets/logo.png" ] && [ ! -f "assets/icon.png" ]; then
+            cp assets/logo.png assets/icon.png
+          fi
+          rm -rf public/assets/aistudio
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: 20
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -40,46 +40,65 @@ jobs:
       - name: Install dependencies and build web
         run: |
           bun install
-          bunx vite build
+          bun run build
 
       - name: Add Capacitor Android wrapper
         run: |
-          bun add @capacitor/core@^8 @capacitor/cli@^8 @capacitor/android@^8
-          bun add -d @capacitor/assets
-          if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
-            node -e 'const fs = require("fs"); fs.writeFileSync("capacitor.config.json", JSON.stringify({ appId: "com.ccgxs54.ksoft", appName: "Ksoft", webDir: "dist", plugins: { CapacitorHttp: { enabled: true } } }, null, 2));'
+          bun add @capacitor/core@^8 @capacitor/cli@^8 @capacitor/android@^8 @capacitor/filesystem@^8.0.0 @capacitor/share@^8.0.0 @capgo/inappbrowser@^8.6.14
+          if [ ! -f "capacitor.config.json" ] && [ ! -f "capacitor.config.ts" ]; then
+            npx cap init "Ksoft" "com.ccgxs54.ksoft" --web-dir dist
           fi
-          if [ ! -d android ]; then
-            bunx cap add android
+          if [ ! -d "android" ]; then
+            npx cap add android
           fi
+          npx cap sync android
+          if [ -f "scripts/inject-monet.mjs" ]; then
+            node scripts/inject-monet.mjs
+          fi
+          if [ -f "assets/icon.png" ]; then
+            bunx @capacitor/assets generate --android || true
+          fi
+
+      - name: Sync Android version from package.json
+        run: |
           node -e '
             const fs = require("fs");
-            const ver = (JSON.parse(fs.readFileSync("package.json", "utf8")).version || "1.0.0").trim().replace(/^[vV]/, "");
-            const [maj = 1, min = 0, pat = 0] = ver.split("-")[0].split(".").map(n => parseInt(n, 10) || 0);
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const ver = (pkg.version || "1.0.0").replace(/^v/i, "").trim();
+            const [maj = 1, min = 0, pat = 0] = ver.split(".").map((n) => parseInt(n, 10) || 0);
             const code = maj * 10000 + min * 100 + pat;
             const gradlePath = "android/app/build.gradle";
             let gradle = fs.readFileSync(gradlePath, "utf8");
             gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${code}`);
             gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${ver}"`);
             fs.writeFileSync(gradlePath, gradle, "utf8");
-            console.log(`Synced Android Debug version: versionName=${ver}, versionCode=${code}`);
+            console.log(`Synced Android versionName=${ver}, versionCode=${code}`);
           '
-          if [ -f scripts/inject-monet.mjs ]; then
-            node scripts/inject-monet.mjs
-          fi
-          if [ -f assets/logo.png ] && [ ! -f assets/icon.png ]; then
-            cp assets/logo.png assets/icon.png
-          fi
-          if [ -f assets/icon.png ]; then
-            bunx capacitor-assets generate --android
-          fi
-          bunx cap sync android
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
-          java-version: '21'
-          distribution: 'temurin'
+          java-version: 21
+          distribution: temurin
+
+      - name: Setup Gradle Cache & Maven Mirror
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure Maven Central mirror fallback (avoid 429)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          allprojects {
+            buildscript {
+              repositories {
+                maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
+              }
+            }
+            repositories {
+              maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
+            }
+          }
+          EOF
 
       - name: Build Debug APK
         run: |
@@ -90,5 +109,5 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: Ksoft-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
