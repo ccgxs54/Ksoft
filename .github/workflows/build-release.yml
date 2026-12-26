@@ -150,5 +150,4 @@ jobs:
         with:
           tag_name: v${{ steps.version.outputs.ver }}
           name: Ksoft v${{ steps.version.outputs.ver }}
-          body: ${{ github.event.inputs.release_notes }}
           files: Ksoft-v${{ steps.version.outputs.ver }}-release.apk
